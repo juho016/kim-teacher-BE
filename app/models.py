@@ -11,7 +11,7 @@ class UserAccount(Base):
     email = Column(String(255), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
     nickname = Column(String(100))
-    
+
     pdfs = relationship("Pdf", back_populates="user")
     learning_rooms = relationship("LearningRoom", back_populates="user")
     chat_logs = relationship("StudyChatLog", back_populates="user")
@@ -23,7 +23,7 @@ class Pdf(Base):
     file_name = Column(String(255), nullable=False)
     storage_url = Column(Text, nullable=True)
     upload_date = Column(DateTime(timezone=True), server_default=func.now())
-    
+
     user = relationship("UserAccount", back_populates="pdfs")
     pages = relationship("PdfPage", back_populates="pdf")
     rooms = relationship("LearningRoom", back_populates="pdf")
@@ -58,7 +58,7 @@ class LearningRoom(Base):
     mastery_levels = relationship("ConceptMastery", back_populates="room")
     chat_logs = relationship("StudyChatLog", back_populates="room")
     weakness_diagnoses = relationship("WeaknessDiagnosis", back_populates="room")
-    cornell_notes = relationship("CornellNote", back_populates="room") # 추가
+    cornell_notes = relationship("CornellNote", back_populates="room")
 
 class PdfExtractionPage(Base):
     __tablename__ = 'pdf_extraction_page'
@@ -87,12 +87,14 @@ class Concept(Base):
     concept_type = Column(String(30), nullable=True)
     hierarchy_level = Column(Integer, nullable=False, default=0)
     parent_concept_id = Column(UUID(as_uuid=True), ForeignKey('concept.concept_id'), nullable=True)
-    path_text = Column(Text, nullable=True)
-    
+
+    # [수정됨] path_text 컬럼 삭제, chunk_group_id 컬럼 추가
+    chunk_group_id = Column(UUID(as_uuid=True), nullable=True)
+
     parent_concept = relationship("Concept", remote_side=[concept_id], backref="child_concepts")
     pdf = relationship("Pdf", back_populates="concepts")
     mastery_levels = relationship("ConceptMastery", back_populates="concept")
-    cornell_notes = relationship("CornellNote", back_populates="concept") # 추가
+    cornell_notes = relationship("CornellNote", back_populates="concept")
 
 class AiTutorScript(Base):
     __tablename__ = 'ai_tutor_script'
@@ -182,17 +184,16 @@ class WeaknessDiagnosis(Base):
 
     room = relationship("LearningRoom", back_populates="weakness_diagnoses")
 
-# --- [NEW] 코넬 노트 테이블 ---
 class CornellNote(Base):
     __tablename__ = 'cornell_note'
     note_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     room_id = Column(UUID(as_uuid=True), ForeignKey('learning_room.room_id'), nullable=False)
     concept_id = Column(UUID(as_uuid=True), ForeignKey('concept.concept_id'), nullable=False)
-    
-    keywords = Column(JSON, nullable=True) # 왼쪽 (Cue) 영역: ["키워드1", "질문1", ...]
-    notes = Column(Text, nullable=True)    # 오른쪽 (Notes) 영역: 메인 필기 내용
-    summary = Column(Text, nullable=True)  # 하단 (Summary) 영역: 요약
-    
+
+    keywords = Column(JSON, nullable=True)
+    notes = Column(Text, nullable=True)
+    summary = Column(Text, nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
