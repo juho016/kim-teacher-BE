@@ -1,6 +1,6 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Text, Boolean, JSON, ARRAY, Float
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
 from sqlalchemy.sql import func
 import uuid
 from .database import Base
@@ -199,3 +199,36 @@ class CornellNote(Base):
 
     room = relationship("LearningRoom", back_populates="cornell_notes")
     concept = relationship("Concept", back_populates="cornell_notes")
+
+
+# 📌 새로 추가하는 뼈대 전용 테이블
+class PdfSkeleton(Base):
+    __tablename__ = "pdf_skeleton"
+
+    skeleton_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # unique=True를 주어 1 PDF당 1개의 뼈대만 존재하도록 1:1 관계 설정
+    pdf_id = Column(UUID(as_uuid=True), ForeignKey("pdf.pdf_id"), unique=True)
+    skeleton_data = Column(JSON, nullable=False) # 뼈대 리스트 저장
+
+# 📌 2. 대/중/소 계층형 트리를 저장하는 테이블 (프론트엔드 목차 UI 전용)
+class LectureTree(Base):
+    __tablename__ = "lecture_tree"
+
+    tree_node_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    pdf_id = Column(UUID(as_uuid=True), ForeignKey("pdf.pdf_id", ondelete="CASCADE"))
+
+    title = Column(String, nullable=False) # 번역/요약된 목차 제목
+    start_page = Column(Integer, nullable=False)
+    end_page = Column(Integer, nullable=False)
+    order_index = Column(Integer, nullable=False) # 같은 형제 노드 간의 순서
+
+    # 계층 관련 컬럼
+    hierarchy_level = Column(Integer, default=0) # 0: 대주제, 1: 중주제, 2: 소주제
+    parent_node_id = Column(UUID(as_uuid=True), ForeignKey("lecture_tree.tree_node_id", ondelete="CASCADE"), nullable=True)
+
+    # 상하위 관계(Parent-Child)를 객체 지향적으로 다루기 위한 SQLAlchemy 설정
+    children = relationship(
+        "LectureTree",
+        backref=backref('parent', remote_side=[tree_node_id]),
+        cascade="all, delete-orphan"
+    )

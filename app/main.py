@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from .database import get_db, engine, SessionLocal
 from . import models, schemas
-from .ai import structure, tutor, quiz, qna, cornell # 코넬 모듈 임포트
+from .ai import structure, tutor, quiz, qna, cornell, tree # 코넬 모듈 임포트
 from .analytics import engine as analytics_engine
 import io
 import os
@@ -62,6 +62,36 @@ def process_document_structure(pdf_id: uuid.UUID):
         print(f"Error in structure analysis: {e}")
     finally:
         db.close()
+
+def process_lecture_tree_generation(pdf_id: uuid.UUID): # 신규구조분석 기능코드 ( 글자크기 기반 )
+    db = SessionLocal()
+    try:
+        # 📌 뼈대 전용 테이블에서 데이터를 가져옵니다.
+        skeleton_record = db.query(models.PdfSkeleton).filter(models.PdfSkeleton.pdf_id == pdf_id).first()
+
+        if not skeleton_record or not skeleton_record.skeleton_data:
+            print("No skeleton data found in DB.")
+            return
+
+        skeleton_list = skeleton_record.skeleton_data
+
+        # 제미나이 호출 및 트리 저장
+        prompt = tree.generate_dynamic_tree_prompt(skeleton_list)
+        json_response = tree.analyze_with_gemini(prompt)
+
+        import json
+        if json_response:
+            parsed_json = json.loads(json_response)
+            tree.save_concept_tree(db_session=db, pdf_id=pdf_id, node_list=parsed_json["toc"])
+            db.commit()
+            print(f"PDF {pdf_id} lecture tree generation completed.")
+
+    except Exception as e:
+        db.rollback()
+        print(f"Error in lecture tree generation: {e}")
+    finally:
+        db.close()
+
 
 def process_lecture_generation(concept_id: uuid.UUID, room_id: uuid.UUID):
     db = SessionLocal()
@@ -253,16 +283,38 @@ def login(request: schemas.LoginRequest, db: Session = Depends(get_db)):
 @app.post("/pdf/upload", response_model=schemas.PdfUploadResponse)
 async def upload_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)):
     user = get_or_create_test_user(db)
+
+    # 1. 파일 메모리에 로드
     content = await file.read()
-    pdf_reader = PdfReader(io.BytesIO(content))
-    pdf = models.Pdf(pdf_id=uuid.uuid4(), user_id=user.user_id, file_name=file.filename)
+    pdf_id = uuid.uuid4()
+
+    # 2. PDF 메타데이터 저장 (가볍게)
+    pdf = models.Pdf(pdf_id=pdf_id, user_id=user.user_id, file_name=file.filename)
     db.add(pdf)
-    db.commit()
-    db.refresh(pdf)
-    pages_to_save = [models.PdfPage(page_id=uuid.uuid4(), pdf_id=pdf.pdf_id, page_number=i + 1, page_text=page.extract_text() or "") for i, page in enumerate(pdf_reader.pages)]
+
+    # 📌 3. 메모리 상에서 fitz로 뼈대 추출 후 [새 테이블]에 저장
+    skeleton_list = tree.extract_lecture_skeleton_from_stream(content)
+    if skeleton_list:
+        skeleton_record = models.PdfSkeleton(
+            skeleton_id=uuid.uuid4(),
+            pdf_id=pdf_id,
+            skeleton_data=skeleton_list
+        )
+        db.add(skeleton_record)
+
+    # 4. 기존 pypdf 텍스트 추출 로직 (메모리 재활용)
+    pdf_reader = PdfReader(io.BytesIO(content))
+    pages_to_save = [
+        models.PdfPage(page_id=uuid.uuid4(), pdf_id=pdf_id, page_number=i + 1, page_text=page.extract_text() or "")
+        for i, page in enumerate(pdf_reader.pages)
+    ]
     db.add_all(pages_to_save)
+
+    # 한 번에 싹 커밋
     db.commit()
-    return {"pdf_id": pdf.pdf_id, "file_name": pdf.file_name, "total_pages": len(pages_to_save), "message": "PDF uploaded."}
+
+    return {"pdf_id": pdf.pdf_id, "file_name": pdf.file_name, "total_pages": len(pages_to_save), "message": "PDF uploaded and skeleton extracted."}
+
 
 @app.post("/learning-rooms", response_model=schemas.LearningRoomResponse, status_code=201)
 def create_learning_room(room_data: schemas.LearningRoomCreate, db: Session = Depends(get_db)):
