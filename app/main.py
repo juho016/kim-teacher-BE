@@ -5,6 +5,7 @@ from .database import get_db, engine, SessionLocal
 from . import models, schemas
 from .ai import structure, tutor, quiz, qna, cornell, tree # 코넬 모듈 임포트
 from .analytics import engine as analytics_engine
+from .routers import prelearning
 import io
 import os
 import uuid
@@ -24,6 +25,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(prelearning.router)
 
 def get_or_create_test_user(db: Session):
     user = db.query(models.UserAccount).filter(models.UserAccount.email == "test@test.com").first()

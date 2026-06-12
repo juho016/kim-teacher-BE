@@ -193,7 +193,7 @@ class QuizItem(BaseModel):
     question: str = Field(..., description="The quiz question.")
     choices: List[str] = Field(..., description="List of 4 choices.")
     correct_answer: str = Field(..., description="The correct answer (must be one of the choices).")
-    explanation: str = Field(..., description="Explanation of why the answer is correct.")
+axplanation: str = Field(..., description="Explanation of why the answer is correct.")
 
 class QuizGenerationResponse(BaseModel):
     quizzes: List[QuizItem] = Field(..., description="List of generated quizzes.")
@@ -259,3 +259,10 @@ class QuizResultResponse(BaseModel):
 class WrongAnswerListResponse(BaseModel):
     room_id: UUID
     wrong_answers: List[WrongAnswerInfo]
+
+# --- 예습 브리핑 (Pre-learning Briefing) ---
+class PrelearningBriefingResponse(BaseModel):
+    courseTitle: str = Field(..., description="과목명 또는 PDF 파일명")
+    lessonTitle: str = Field(..., description="이번 학습의 핵심 주제(레슨 제목)")
+    backgroundKnowledge: List[str] = Field(..., description="학습 전 알면 좋은 선수 지식 목록")
+    keyConcepts: List[str] = Field(..., description="이번 학습의 핵심 개념 목록")
