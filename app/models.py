@@ -15,6 +15,8 @@ class UserAccount(Base):
     pdfs = relationship("Pdf", back_populates="user")
     learning_rooms = relationship("LearningRoom", back_populates="user")
     chat_logs = relationship("StudyChatLog", back_populates="user")
+    led_groups = relationship("StudyGroup", back_populates="leader")
+    group_memberships = relationship("StudyGroupMember", back_populates="member")
 
 class Pdf(Base):
     __tablename__ = 'pdf'
@@ -23,6 +25,7 @@ class Pdf(Base):
     file_name = Column(String(255), nullable=False)
     storage_url = Column(Text, nullable=True)
     upload_date = Column(DateTime(timezone=True), server_default=func.now())
+    course_name = Column(String(255), nullable=True)
 
     user = relationship("UserAccount", back_populates="pdfs")
     pages = relationship("PdfPage", back_populates="pdf")
@@ -87,8 +90,6 @@ class Concept(Base):
     concept_type = Column(String(30), nullable=True)
     hierarchy_level = Column(Integer, nullable=False, default=0)
     parent_concept_id = Column(UUID(as_uuid=True), ForeignKey('concept.concept_id'), nullable=True)
-
-    # [수정됨] path_text 컬럼 삭제, chunk_group_id 컬럼 추가
     chunk_group_id = Column(UUID(as_uuid=True), nullable=True)
 
     parent_concept = relationship("Concept", remote_side=[concept_id], backref="child_concepts")
@@ -189,46 +190,55 @@ class CornellNote(Base):
     note_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     room_id = Column(UUID(as_uuid=True), ForeignKey('learning_room.room_id'), nullable=False)
     concept_id = Column(UUID(as_uuid=True), ForeignKey('concept.concept_id'), nullable=False)
-
     keywords = Column(JSON, nullable=True)
     notes = Column(Text, nullable=True)
     summary = Column(Text, nullable=True)
-
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     room = relationship("LearningRoom", back_populates="cornell_notes")
     concept = relationship("Concept", back_populates="cornell_notes")
 
-
-# 📌 새로 추가하는 뼈대 전용 테이블
 class PdfSkeleton(Base):
     __tablename__ = "pdf_skeleton"
-
     skeleton_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    # unique=True를 주어 1 PDF당 1개의 뼈대만 존재하도록 1:1 관계 설정
     pdf_id = Column(UUID(as_uuid=True), ForeignKey("pdf.pdf_id"), unique=True)
-    skeleton_data = Column(JSON, nullable=False) # 뼈대 리스트 저장
+    skeleton_data = Column(JSON, nullable=False)
 
-# 📌 2. 대/중/소 계층형 트리를 저장하는 테이블 (프론트엔드 목차 UI 전용)
 class LectureTree(Base):
     __tablename__ = "lecture_tree"
-
     tree_node_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     pdf_id = Column(UUID(as_uuid=True), ForeignKey("pdf.pdf_id", ondelete="CASCADE"))
-
-    title = Column(String, nullable=False) # 번역/요약된 목차 제목
+    title = Column(String, nullable=False)
     start_page = Column(Integer, nullable=False)
     end_page = Column(Integer, nullable=False)
-    order_index = Column(Integer, nullable=False) # 같은 형제 노드 간의 순서
-
-    # 계층 관련 컬럼
-    hierarchy_level = Column(Integer, default=0) # 0: 대주제, 1: 중주제, 2: 소주제
+    order_index = Column(Integer, nullable=False)
+    hierarchy_level = Column(Integer, default=0)
     parent_node_id = Column(UUID(as_uuid=True), ForeignKey("lecture_tree.tree_node_id", ondelete="CASCADE"), nullable=True)
+    children = relationship("LectureTree", backref=backref('parent', remote_side=[tree_node_id]), cascade="all, delete-orphan")
 
-    # 상하위 관계(Parent-Child)를 객체 지향적으로 다루기 위한 SQLAlchemy 설정
-    children = relationship(
-        "LectureTree",
-        backref=backref('parent', remote_side=[tree_node_id]),
-        cascade="all, delete-orphan"
-    )
+# --- 학습 커뮤니티(스터디) 모델 ---
+class StudyGroup(Base):
+    __tablename__ = 'study_group'
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    leader_id = Column(UUID(as_uuid=True), ForeignKey('user_account.user_id'), nullable=False)
+    subject = Column(String, nullable=False)
+    week = Column(String, nullable=False)
+    concept = Column(String, nullable=False)
+    time = Column(String, nullable=False)
+    location = Column(String, nullable=False)
+    status = Column(String, default="모집 중")
+    current_count = Column(Integer, default=1)
+    max_count = Column(Integer, nullable=False)
+    
+    leader = relationship("UserAccount", back_populates="led_groups")
+    members = relationship("StudyGroupMember", back_populates="group", cascade="all, delete-orphan")
+
+class StudyGroupMember(Base):
+    __tablename__ = 'study_group_member'
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    group_id = Column(UUID(as_uuid=True), ForeignKey('study_group.id'), nullable=False)
+    member_id = Column(UUID(as_uuid=True), ForeignKey('user_account.user_id'), nullable=False)
+    
+    group = relationship("StudyGroup", back_populates="members")
+    member = relationship("UserAccount", back_populates="group_memberships")

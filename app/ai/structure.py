@@ -23,7 +23,7 @@ def analyze_document_structure(full_text: str) -> schemas.DocumentStructureRespo
     7.  Focus on meaningful learning concepts and exclude administrative content.
 
     **Example of a valid start of the response:**
-    ```json
+    ```json 
     {
       "concepts": [
         {

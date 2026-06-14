@@ -32,6 +32,10 @@ class PdfUploadResponse(BaseModel):
     total_pages: int
     message: str
 
+# --- 과목 목록 응답 ---
+class CourseListResponse(BaseModel):
+    courses: List[str]
+
 # --- 학습방 (Learning Room) ---
 class LearningRoomCreate(BaseModel):
     pdf_id: UUID
@@ -193,7 +197,7 @@ class QuizItem(BaseModel):
     question: str = Field(..., description="The quiz question.")
     choices: List[str] = Field(..., description="List of 4 choices.")
     correct_answer: str = Field(..., description="The correct answer (must be one of the choices).")
-axplanation: str = Field(..., description="Explanation of why the answer is correct.")
+    explanation: str = Field(..., description="Explanation of why the answer is correct.")
 
 class QuizGenerationResponse(BaseModel):
     quizzes: List[QuizItem] = Field(..., description="List of generated quizzes.")
@@ -266,3 +270,44 @@ class PrelearningBriefingResponse(BaseModel):
     lessonTitle: str = Field(..., description="이번 학습의 핵심 주제(레슨 제목)")
     backgroundKnowledge: List[str] = Field(..., description="학습 전 알면 좋은 선수 지식 목록")
     keyConcepts: List[str] = Field(..., description="이번 학습의 핵심 개념 목록")
+
+# --- 학습 커뮤니티(스터디) 스키마 ---
+class MyGroup(BaseModel):
+    id: UUID
+    subject: str
+    week: str
+    concept: str
+    time: str
+    location: str
+    status: str
+
+    class Config:
+        from_attributes = True
+
+class AvailableGroup(BaseModel):
+    id: UUID
+    subject: str
+    week: str
+    concept: str
+    leader: str
+    currentCount: int
+    maxCount: int
+    time: str
+    location: str
+    isConfirmed: bool
+
+    class Config:
+        from_attributes = True
+
+class CommunityDashboardResponse(BaseModel):
+    my_groups: List[MyGroup]
+    available_groups: List[AvailableGroup]
+
+
+class StudyGroupCreate(BaseModel):
+    subject: str
+    week: str
+    concept: str
+    time: str
+    location: str
+    max_count: int

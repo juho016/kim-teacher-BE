@@ -1,11 +1,11 @@
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, BackgroundTasks
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, BackgroundTasks, Form
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, distinct
 from .database import get_db, engine, SessionLocal
 from . import models, schemas
 from .ai import structure, tutor, quiz, qna, cornell, tree # 코넬 모듈 임포트
 from .analytics import engine as analytics_engine
-from .routers import prelearning
+from .routers import prelearning, community
 import io
 import os
 import uuid
@@ -13,6 +13,7 @@ from pypdf import PdfReader
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 from collections import Counter
+from typing import List
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -27,6 +28,7 @@ app.add_middleware(
 )
 
 app.include_router(prelearning.router)
+app.include_router(community.router)
 
 def get_or_create_test_user(db: Session):
     user = db.query(models.UserAccount).filter(models.UserAccount.email == "test@test.com").first()
@@ -284,15 +286,15 @@ def login(request: schemas.LoginRequest, db: Session = Depends(get_db)):
     return {"message": "로그인 성공", "user_id": str(user.user_id), "nickname": user.nickname}
 
 @app.post("/pdf/upload", response_model=schemas.PdfUploadResponse)
-async def upload_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def upload_pdf(file: UploadFile = File(...), course_name: str = Form(...), db: Session = Depends(get_db)):
     user = get_or_create_test_user(db)
 
     # 1. 파일 메모리에 로드
     content = await file.read()
     pdf_id = uuid.uuid4()
 
-    # 2. PDF 메타데이터 저장 (가볍게)
-    pdf = models.Pdf(pdf_id=pdf_id, user_id=user.user_id, file_name=file.filename)
+    # 2. PDF 메타데이터 저장 (course_name 포함)
+    pdf = models.Pdf(pdf_id=pdf_id, user_id=user.user_id, file_name=file.filename, course_name=course_name)
     db.add(pdf)
 
     # 📌 3. 메모리 상에서 fitz로 뼈대 추출 후 [새 테이블]에 저장
@@ -317,6 +319,16 @@ async def upload_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)
     db.commit()
 
     return {"pdf_id": pdf.pdf_id, "file_name": pdf.file_name, "total_pages": len(pages_to_save), "message": "PDF uploaded and skeleton extracted."}
+
+@app.get("/pdf/courses", response_model=schemas.CourseListResponse)
+def get_courses(db: Session = Depends(get_db)):
+    """
+    DB에 등록된 모든 과목명 리스트를 중복 없이 반환합니다.
+    """
+    courses = db.query(distinct(models.Pdf.course_name)).filter(models.Pdf.course_name.isnot(None)).all()
+    # SQLAlchemy의 결과는 (value,) 형태의 튜플 리스트이므로, 각 튜플의 첫 번째 요소를 추출
+    course_list = [course[0] for course in courses]
+    return {"courses": course_list}
 
 
 @app.post("/learning-rooms", response_model=schemas.LearningRoomResponse, status_code=201)
